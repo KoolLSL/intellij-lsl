@@ -10,6 +10,7 @@ import com.intellij.util.xmlb.XmlSerializerUtil
 )
 class LslSettings : PersistentStateComponent<LslSettings> {
 
+    // Keep this persisted property name so existing user preferences remain compatible.
     var optimizeConstants: Boolean = true
     var formatOnSave: Boolean = false
     var indentSize: Int = 4

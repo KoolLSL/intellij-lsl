@@ -1,12 +1,149 @@
 package io.github.koollsl.lsl.preprocessor
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.koollsl.lsl.settings.LslSettings
 
 class LslDeadCodeEliminationTest : BasePlatformTestCase() {
     private val preprocessor get() = LslPreprocessorEngine(project)
 
     private fun eliminateDeadCode(code: String): String =
         preprocessor.preprocessFile(myFixture.configureByText("test.lslp", code))
+
+    fun testRemoveUnusedLocalsOnlyWhenInitializerIsSideEffectFree() {
+        val settings = LslSettings.instance
+        val oldValue = settings.optimizeConstants
+        settings.optimizeConstants = true
+        try {
+            val result = eliminateDeadCode(
+                """
+default {
+    state_entry() {
+        string deadVar = "should disappear";
+        string sideEffectVar = (string)llGetFreeMemory();
+        integer usedVar = 10 * 20;
+        llOwnerSay((string)usedVar);
+    }
+}
+                """.trimIndent()
+            )
+
+            assertFalse(result.contains("deadVar"))
+            assertTrue(result.contains("sideEffectVar"))
+            assertTrue(result.contains("llGetFreeMemory()"))
+            assertTrue(result.contains("integer usedVar = 200"))
+        } finally {
+            settings.optimizeConstants = oldValue
+        }
+    }
+
+    fun testUnusedLocalOptimizationCanBeDisabled() {
+        val settings = LslSettings.instance
+        val oldValue = settings.optimizeConstants
+        settings.optimizeConstants = false
+        try {
+            val result = eliminateDeadCode(
+                """
+default {
+    state_entry() {
+        string deadVar = "keep when disabled";
+    }
+}
+                """.trimIndent()
+            )
+
+            assertTrue(result.contains("string deadVar = \"keep when disabled\""))
+        } finally {
+            settings.optimizeConstants = oldValue
+        }
+    }
+
+    fun testUnusedParameterTemporaryFromEmptyInlineFunctionIsRemoved() {
+        val settings = LslSettings.instance
+        val oldValue = settings.optimizeConstants
+        settings.optimizeConstants = true
+        try {
+            val result = eliminateDeadCode(
+                """
+#inline DEBUG_D(string s) {
+    #ifdef KOOL_TEST2
+    llOwnerSay(s);
+    #endif
+}
+
+default {
+    state_entry() {
+        DEBUG_D("D");
+    }
+}
+                """.trimIndent()
+            )
+
+            assertFalse(result.contains("DEBUG_D(\"D\")"))
+            assertFalse(result.lines().any { it.trimStart().startsWith("DEBUG_D(string s)") })
+            assertFalse("Unexpected inline temporary in output:\n$result", result.contains("_i"))
+            assertFalse(result.contains("llOwnerSay(s)"))
+            assertTrue(result.contains("state_entry"))
+        } finally {
+            settings.optimizeConstants = oldValue
+        }
+    }
+
+    fun testUnusedInlineTemporaryWithComposedPureArgumentIsRemoved() {
+        val settings = LslSettings.instance
+        val oldValue = settings.optimizeConstants
+        settings.optimizeConstants = true
+        try {
+            val result = eliminateDeadCode(
+                """
+#inline DEBUG(string s) {
+    #ifdef KOOL_TEST
+    llOwnerSay(s);
+    #endif
+}
+
+ReadCfg(string cfg) {
+    DEBUG("ReadCfg: " + cfg);
+}
+
+default {
+    state_entry() {
+        ReadCfg("test");
+    }
+}
+                """.trimIndent()
+            )
+
+            assertTrue(result.contains("ReadCfg"))
+            assertFalse("Unused inlined parameter should be removed:\n$result", result.contains("_i"))
+            assertFalse(result.contains("ReadCfg: "))
+        } finally {
+            settings.optimizeConstants = oldValue
+        }
+    }
+
+    fun testUnusedLocalWithAssignmentOrIncrementInitializerIsPreserved() {
+        val settings = LslSettings.instance
+        val oldValue = settings.optimizeConstants
+        settings.optimizeConstants = true
+        try {
+            val result = eliminateDeadCode(
+                """
+default {
+    state_entry() {
+        integer value = 0;
+        integer assigned = (value = value + 1);
+        integer incremented = value++;
+    }
+}
+                """.trimIndent()
+            )
+
+            assertTrue(result.contains("integer assigned = (value = value + 1)"))
+            assertTrue(result.contains("integer incremented = value++"))
+        } finally {
+            settings.optimizeConstants = oldValue
+        }
+    }
 
     fun testStripUnusedLocalGlobalsAndFunctions() {
         val code = """

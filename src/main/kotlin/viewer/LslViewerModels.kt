@@ -6,6 +6,7 @@ data class ViewerObject(
     @SerializedName("object_id") val objectId: String,
     @SerializedName("object_name") val objectName: String,
     val region: String? = null,
+    @SerializedName("can_save_back") val canSaveBack: Boolean = false,
     val inventory: List<ViewerInventoryItem> = emptyList(),
     @SerializedName("linked_objects") val linkedObjects: List<ViewerLinkedObject> = emptyList()
 )
@@ -46,7 +47,26 @@ data class ViewerItemPermissions(
 data class ViewerScriptSelection(
     val primId: String,
     val itemId: String,
-    val scriptName: String
+    val scriptName: String,
+    val objectName: String
+)
+
+data class ViewerCreateTargetId(
+    val objectId: String,
+    val primId: String
+)
+
+data class ViewerCreateTarget(
+    val objectId: String,
+    val objectName: String,
+    val primId: String,
+    val primName: String,
+    val itemNames: Set<String>
+)
+
+data class ViewerDeploymentRequest(
+    val target: ViewerObject,
+    val selectedScripts: List<ViewerScriptSelection>?
 )
 
 data class ProjectScriptMatch(
@@ -59,34 +79,12 @@ data class DeploymentLine(
     val result: String,
     val running: Boolean? = null,
     val showRunningState: Boolean = true,
-    val warning: String? = null
+    val warning: String? = null,
+    val saveFailed: Boolean = false
 )
 
 data class DeploymentReport(
     val objectName: String,
     val objectId: String,
     val lines: List<DeploymentLine>
-) {
-    fun render(): String = buildString {
-        appendLine("Object: $objectName ($objectId)")
-        appendLine()
-        lines.forEach { line ->
-            append("${line.scriptName}: ${line.result}")
-            if (line.showRunningState) {
-                val state = when (line.running) {
-                    true -> "Running"
-                    false -> "Not running"
-                    null -> "State unavailable"
-                }
-                append(" (Script: $state)")
-            }
-            appendLine()
-        }
-    }.trimEnd()
-
-    fun renderHtml(): String = render()
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\n", "<br>")
-}
+)

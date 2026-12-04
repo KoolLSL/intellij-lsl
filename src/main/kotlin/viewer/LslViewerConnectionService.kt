@@ -9,7 +9,6 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
-import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.application.ModalityState
 import io.github.koollsl.lsl.settings.LslSettings
@@ -26,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 
 @Service(Service.Level.PROJECT)
@@ -38,12 +38,15 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
     private val requestIds = AtomicLong()
     private val pendingRequests = ConcurrentHashMap<Long, CompletableFuture<JsonElement>>()
     private val publishedObjects = ConcurrentHashMap<String, ViewerObject>()
+    private val unexploredObjectIds = mutableSetOf<String>()
     private val connectionStateListeners = CopyOnWriteArrayList<() -> Unit>()
     private val publishedObjectsListeners = CopyOnWriteArrayList<(List<ViewerObject>) -> Unit>()
+    private val createdItemWaiters = CopyOnWriteArrayList<CreatedItemWaiter>()
     private val activityLogLock = Any()
     private val activityLogEntries = ArrayDeque<String>()
     private val objectLock = Any()
     private val incomingText = StringBuilder()
+    @Volatile private var selectedCreateTargetIds: List<ViewerCreateTargetId> = emptyList()
     @Volatile private var socket: WebSocket? = null
     @Volatile private var handshakeComplete: CompletableFuture<Unit>? = null
     @Volatile private var connecting = false
@@ -123,7 +126,10 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
         notifyConnectionStateChanged()
         handshakeComplete?.completeExceptionally(IllegalStateException("Disconnected"))
         handshakeComplete = null
-        synchronized(objectLock) { publishedObjects.clear() }
+        synchronized(objectLock) {
+            publishedObjects.clear()
+            unexploredObjectIds.clear()
+        }
         notifyPublishedObjectsChanged()
         pendingRequests.values.forEach {
             it.completeExceptionally(IllegalStateException("Disconnected from the viewer."))
@@ -139,18 +145,18 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
                         current.sendClose(WebSocket.NORMAL_CLOSURE, "Disconnected")
                     }
                 }
-            } catch (error: IllegalStateException) {
-                LOG.debug("WebSocket was already closing during disconnect", error)
+            } catch (_: IllegalStateException) {
+                // The socket may already be closing.
             }
         }
     }
 
-    fun refreshPublishedObjects(): List<ViewerObject> {
+    fun refreshPublishedObjects(timeoutSeconds: Long = 30): List<ViewerObject> {
         check(LslSettings.instance.viewerIntegrationEnabled) {
             "Enable viewer push in LSL settings before refreshing targets."
         }
         check(isConnected) { "Connect to the viewer before refreshing push targets." }
-        val response = call("object.list", JsonObject())
+        val response = call("object.list", JsonObject(), timeoutSeconds)
         val objects = response.getAsJsonArray("objects")
             ?: error("The viewer did not return its published object list.")
         val refreshed = objects.map(::parsePublishedObject)
@@ -158,13 +164,159 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
             publishedObjects.clear()
             refreshed.forEach { publishedObjects[it.objectId] = it }
         }
-        val sorted = refreshed.sortedWith(objectComparator)
         notifyPublishedObjectsChanged()
-        return sorted
+        return getPublishedObjects()
     }
 
     fun getPublishedObjects(): List<ViewerObject> = synchronized(objectLock) {
-        publishedObjects.values.sortedWith(objectComparator)
+        publishedObjects.values
+            .filterNot { it.objectId in unexploredObjectIds }
+            .sortedWith(objectComparator)
+    }
+
+    fun setSelectedCreateTargetIds(targetIds: List<ViewerCreateTargetId>) {
+        selectedCreateTargetIds = targetIds.distinctBy { it.objectId to it.primId }
+    }
+
+    fun getSelectedCreateTargets(): List<ViewerCreateTarget> = synchronized(objectLock) {
+        selectedCreateTargetIds.mapNotNull { targetId ->
+            val target = publishedObjects[targetId.objectId]
+                ?.takeUnless { it.objectId in unexploredObjectIds }
+                ?: return@mapNotNull null
+            when {
+                targetId.primId == target.objectId -> ViewerCreateTarget(
+                    target.objectId,
+                    target.objectName,
+                    target.objectId,
+                    target.objectName,
+                    target.inventory.map { it.name }.toSet()
+                )
+                else -> target.linkedObjects.firstOrNull { it.linkId == targetId.primId }
+                    ?.let { linked ->
+                        ViewerCreateTarget(
+                            target.objectId,
+                            target.objectName,
+                            linked.linkId,
+                            linked.linkName,
+                            linked.inventory.map { it.name }.toSet()
+                        )
+                    }
+            }
+        }
+    }
+
+    fun createScriptItem(primId: String, name: String, vm: String): ViewerInventoryItem {
+        check(isConnected) { "The viewer connection is no longer active." }
+        val priorItemIds = synchronized(objectLock) {
+            inventoryForPrimLocked(primId).map { it.itemId }.toSet()
+        }
+        val response = try {
+            call("object.item.create", JsonObject().apply {
+                addProperty("prim_id", primId)
+                addProperty("name", name)
+                addProperty("type", "script")
+                addProperty("vm", vm)
+            })
+        } catch (createError: Exception) {
+            val createdItem = try {
+                awaitCreatedScriptItem(primId, priorItemIds, vm)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                createError.addSuppressed(interrupted)
+                null
+            }
+            if (createdItem != null) return createdItem
+            throw createError
+        }
+        val item = gson.fromJson(response, ViewerInventoryItem::class.java)
+        check(item.itemId.isNotBlank() && item.name.isNotBlank()) {
+            "The viewer did not return the created script item."
+        }
+        check(item.type.equals("script", ignoreCase = true)) {
+            "The viewer returned a non-script item for the script creation request."
+        }
+        val createdItem = item.copy(vm = item.vm ?: vm)
+        synchronized(objectLock) {
+            publishedObjects.replaceAll { _, target ->
+                when {
+                    target.objectId == primId -> target.copy(
+                        inventory = target.inventory.filterNot { it.itemId == createdItem.itemId } + createdItem
+                    )
+                    target.linkedObjects.any { it.linkId == primId } -> target.copy(
+                        linkedObjects = target.linkedObjects.map { linked ->
+                            if (linked.linkId == primId) {
+                                linked.copy(
+                                    inventory = linked.inventory.filterNot { it.itemId == createdItem.itemId } +
+                                        createdItem
+                                )
+                            } else {
+                                linked
+                            }
+                        }
+                    )
+                    else -> target
+                }
+            }
+        }
+        notifyPublishedObjectsChanged()
+        return createdItem
+    }
+
+    private fun inventoryForPrimLocked(primId: String): List<ViewerInventoryItem> {
+        val target = publishedObjects.values.firstOrNull { objectData ->
+            objectData.objectId == primId || objectData.linkedObjects.any { it.linkId == primId }
+        } ?: return emptyList()
+        return if (target.objectId == primId) {
+            target.inventory
+        } else {
+            target.linkedObjects.first { it.linkId == primId }.inventory
+        }
+    }
+
+    private fun awaitCreatedScriptItem(
+        primId: String,
+        priorItemIds: Set<String>,
+        vm: String
+    ): ViewerInventoryItem? {
+        val waiter = CreatedItemWaiter(primId, priorItemIds, vm, CompletableFuture())
+        createdItemWaiters.add(waiter)
+        signalCreatedItemWaiters()
+        return try {
+            waiter.result.get(CREATED_SCRIPT_CONFIRMATION_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            null
+        } finally {
+            createdItemWaiters.remove(waiter)
+        }
+    }
+
+    private fun signalCreatedItemWaiters() {
+        createdItemWaiters.forEach { waiter ->
+            if (!isConnected) {
+                waiter.result.complete(null)
+                return@forEach
+            }
+            val item = synchronized(objectLock) {
+                inventoryForPrimLocked(waiter.primId).firstOrNull {
+                    it.type.equals("script", ignoreCase = true) && it.itemId !in waiter.priorItemIds
+                }
+            }
+            if (item != null) waiter.result.complete(item.copy(vm = item.vm ?: waiter.vm))
+        }
+    }
+
+    private data class CreatedItemWaiter(
+        val primId: String,
+        val priorItemIds: Set<String>,
+        val vm: String,
+        val result: CompletableFuture<ViewerInventoryItem?>
+    )
+
+    fun unexploreObject(objectId: String) {
+        synchronized(objectLock) {
+            unexploredObjectIds.add(objectId)
+        }
+        notifyPublishedObjectsChanged()
     }
 
     fun deployScript(
@@ -183,8 +335,67 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
             addProperty("content", content)
             vm?.let { addProperty("vm", it) }
             // Omitting running leaves the script's existing run state unchanged
+            // But as long all SL sim are not Luau server, force running
+            // TODO: Once  all SL is on Luau server, remove the running property
+            addProperty("running", true)
         }
         return call("object.content.save", params, timeoutSeconds = 70)
+    }
+
+    fun setScriptRunning(primId: String, itemId: String, running: Boolean) {
+        check(isConnected) { "The viewer connection is no longer active." }
+        val response = call("object.script.set_running", JsonObject().apply {
+            addProperty("prim_id", primId)
+            addProperty("item_id", itemId)
+            addProperty("running", running)
+        })
+        check(response.get("success")?.asBoolean == true) {
+            "The viewer did not confirm the script state change."
+        }
+        updateScriptRunningState(primId, itemId, running)
+    }
+
+    fun resetScript(primId: String, itemId: String) {
+        check(isConnected) { "The viewer connection is no longer active." }
+        val response = call("object.script.reset", JsonObject().apply {
+            addProperty("prim_id", primId)
+            addProperty("item_id", itemId)
+        })
+        check(response.get("success")?.asBoolean == true) {
+            "The viewer did not confirm the script reset."
+        }
+    }
+
+    fun executeViewerCommand(command: String, objectId: String) {
+        check(isConnected) { "The viewer connection is no longer active." }
+        val response = call("command.execute", JsonObject().apply {
+            addProperty("command", command)
+            add("params", JsonObject().apply { addProperty("object_id", objectId) })
+        })
+        check(response.get("success")?.asBoolean == true) {
+            "The viewer did not confirm '$command'."
+        }
+    }
+
+    private fun updateScriptRunningState(primId: String, itemId: String, running: Boolean) {
+        synchronized(objectLock) {
+            publishedObjects.replaceAll { _, target ->
+                val inventory = if (target.objectId == primId) {
+                    target.inventory.map { item ->
+                        if (item.itemId == itemId) item.copy(running = running) else item
+                    }
+                } else target.inventory
+                val linkedObjects = target.linkedObjects.map { linked ->
+                    if (linked.linkId == primId) {
+                        linked.copy(inventory = linked.inventory.map { item ->
+                            if (item.itemId == itemId) item.copy(running = running) else item
+                        })
+                    } else linked
+                }
+                target.copy(inventory = inventory, linkedObjects = linkedObjects)
+            }
+        }
+        notifyPublishedObjectsChanged()
     }
 
     private fun call(method: String, params: JsonObject, timeoutSeconds: Long = 30): JsonObject {
@@ -234,7 +445,10 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
         if (socket !== webSocket) return CompletableFuture.completedFuture(null)
         socket = null
         notifyConnectionStateChanged()
-        synchronized(objectLock) { publishedObjects.clear() }
+        synchronized(objectLock) {
+            publishedObjects.clear()
+            unexploredObjectIds.clear()
+        }
         notifyPublishedObjectsChanged()
         val failure = IllegalStateException("Viewer connection closed: $reason ($statusCode)")
         pendingRequests.values.forEach { it.completeExceptionally(failure) }
@@ -246,11 +460,13 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
         if (socket !== webSocket) return
         socket = null
         notifyConnectionStateChanged()
-        synchronized(objectLock) { publishedObjects.clear() }
+        synchronized(objectLock) {
+            publishedObjects.clear()
+            unexploredObjectIds.clear()
+        }
         notifyPublishedObjectsChanged()
         pendingRequests.values.forEach { it.completeExceptionally(error) }
         handshakeComplete?.completeExceptionally(error)
-        LOG.warn("Viewer WebSocket failed", error)
     }
 
     private fun handleMessage(webSocket: WebSocket, text: String) {
@@ -280,7 +496,6 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
                         try {
                             refreshPublishedObjects()
                         } catch (error: Exception) {
-                            LOG.warn("Could not load viewer push targets", error)
                             notify(
                                 "Could not load viewer push targets",
                                 error.message ?: error.javaClass.simpleName,
@@ -294,7 +509,9 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
                     val obj = message.getAsJsonObject("params")?.get("object")
                         ?: error("Viewer published an object without its object data.")
                     val published = parsePublishedObject(obj)
-                    synchronized(objectLock) { publishedObjects[published.objectId] = published }
+                    synchronized(objectLock) {
+                        publishedObjects[published.objectId] = published
+                    }
                     notifyPublishedObjectsChanged()
                 }
                 "object.unpublish" -> {
@@ -308,7 +525,6 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
                 "script.compiled" -> handleCompilation(message.getAsJsonObject("params"))
             }
         } catch (error: Exception) {
-            LOG.warn("Could not process viewer WebSocket message", error)
             handshakeComplete?.completeExceptionally(error)
         }
     }
@@ -331,6 +547,7 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
             publishedObjects[objectId] = current.copy(
                 objectName = update.get("object_name")?.asString ?: current.objectName,
                 region = update.get("region")?.asString ?: current.region,
+                canSaveBack = update.get("can_save_back")?.asBoolean ?: current.canSaveBack,
                 inventory = inventory,
                 linkedObjects = linkedObjects
             )
@@ -432,6 +649,7 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
     }
 
     private fun notifyPublishedObjectsChanged() {
+        signalCreatedItemWaiters()
         if (project.isDisposed) return
         val snapshot = getPublishedObjects()
         ApplicationManager.getApplication().invokeLater({
@@ -444,9 +662,9 @@ class LslViewerConnectionService(private val project: Project) : WebSocket.Liste
     }
 
     companion object {
-        private val LOG = Logger.getInstance(LslViewerConnectionService::class.java)
         private val LOG_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss")
         private const val MAX_ACTIVITY_LOG_ENTRIES = 500
+        private const val CREATED_SCRIPT_CONFIRMATION_TIMEOUT_MILLIS = 5_000L
         private val objectComparator = compareBy<ViewerObject> { it.objectName.lowercase() }
             .thenBy { it.objectId }
     }

@@ -16,6 +16,7 @@ object LslIcons {
     @JvmField val FILE_LSL: Icon = IconLoader.getIcon("/icons/lsl.svg", LslIcons::class.java)
     @JvmField val FILE_LSLP: Icon = IconLoader.getIcon("/icons/lslp.svg", LslIcons::class.java)
     @JvmField val FILE_LSLM: Icon = IconLoader.getIcon("/icons/lslm.svg", LslIcons::class.java)
+    @JvmField val VIEWER_OBJECT: Icon = IconLoader.getIcon("/icons/viewer-object.svg", LslIcons::class.java)
 
     // Custom or built-in icon references
     val VARIABLE: Icon = IconLoader.getIcon("/icons/variableblue.svg", LslIcons::class.java)

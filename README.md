@@ -114,13 +114,15 @@ The Settings > **Plugins** page should show this (LSP4IJ is only for IntelliJ Fr
 
 _Note: This method was introduced in late 2026 and may evolve._
 
-Connect the IDE to your Second Life Viewer. To get started, enable it under Settings > Languages &amp; Frameworks >  **LSL**, then, in SL viewer, start **Build → Scripts → Script Editor Server**. Open the object's **Content** tab and click **Explore in IDE**. 
+Connect the IDE to your Second Life Viewer. To get started, enable it under Settings > Languages &amp; Frameworks > **LSL**, then, in the SL viewer, start **Build → Scripts → Script Editor Server**. Open the object's **Content** tab and click **Explore in IDE**.
 
-In the IDE, click the **Viewer** widget in the bottom status bar, or choose **Tools → Second Life**, to open the selector.
+In the IDE, click the **Viewer** widget in the bottom status bar, choose **Tools → Second Life Viewer Objects**, or open the **Second Life Viewer** tool window.
 
-Select an object to update all matching scripts, or select individual scripts, then click **Update**. Scripts are matched by name (without the extension)—for example, `MyProject/build/Script A.lsl` matches the object script `Script A`, `MyProject/Script B.luau` matches `Script B`. 
+The **Auto-push matching scripts on save** option is enabled by default and remembered per project. Saving an LSL script pushes its generated `build/*.lsl` output; saving a `.luau` script pushes that source file. Matching scripts are pushed to every explored object, including linked children. If disconnected, saves are not queued for later.
 
-Matching names are searched throughout the project, so unique script names are recommended. Only scripts that already exist in the object can be updated; it does not create new scripts. This prevents unintended changes to an object's contents. If needed, create a blank script in the viewer first. The log shows the update progress along with any warnings or errors.
+Right-click a script to open its matching IDE source, start/stop/reset it, or push it manually. Select multiple script rows for the corresponding bulk actions. Right-click an object to unexplore it in this IDE session, start/stop/reset its scripts (including linked children), save it back to contents when available, or push all matching scripts in it. Unexploring hides the object and excludes it from auto-push until the viewer is disconnected or the IDE reconnects; it does not change the object's state in the viewer. Root-object menus also include viewer teleport and zoom actions. Scripts are matched by name (without the extension)—for example, `MyProject/build/Script A.lsl` matches `Script A`, and `MyProject/Script B.luau` matches `Script B`.
+
+Right-click an `.lslp` or `.luau` source file in its editor tab or the project tree and choose the **Create ... in ...** action to create and immediately push it to the selected viewer object(s). The action is disabled when disconnected, when no viewer objects are selected, or if any selected target already contains an item with that name. LSL sources are preprocessed and their generated `build/*.lsl` output is pushed; `.luau` sources are pushed directly. The tree indicates project matches, and the activity log reports push results, ambiguous project names, warnings, and errors.
 
 ![IntelliJ-Viewer.jpg](docs/assets/IntelliJ-Viewer.jpg)
 

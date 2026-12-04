@@ -14,7 +14,7 @@
   <li><strong>Up-to-date language definitions:</strong> LSL functions, constants, and events, along with SLua definitions and documentation, come from the official <a href="https://github.com/secondlife/lsl-definitions">Second Life language definitions</a> project. The plugin checks for updates or can use a custom definitions folder instead.</li>
   <li><strong>Code Formatting &amp; Clean Up:</strong> Automatically format your code, fix indentation, and keep your scripts clean and readable.</li>
   <li><strong>Smart Scripting Tools:</strong> Instant syntax highlighting, real-time error checking, smart auto-completion, and safe variable/function refactoring.</li>
-  <li><strong>Project-Centric Viewer Push:</strong> Match project scripts to explored in-world objects by name and manually push them through the viewer's WebSocket server. Viewer push is optional and disabled by default.</li>
+  <li><strong>Project-Centric Viewer Push:</strong> Automatically push saved project scripts that match explored in-world objects, or use the viewer tree's context menu to push selected scripts. Viewer integration is optional and disabled by default.</li>
   <li><strong>Advanced Preprocessor (LSL only):</strong> Use file inclusions (<code>#include</code>), function inlining (<code>#inline</code>), and conditional blocks (<code>#ifdef</code>...) to organize large script projects. SLua uses a module system instead.</li>
   <li><strong>Memory Optimization (LSL only):</strong> Before compiling, built-in constant optimization evaluates static math, replaces fixed variables, and eliminates dead code to help keep scripts within LSL's memory limits. SLua has its own methods.</li>
 </ul>
@@ -54,6 +54,11 @@
                 icon="AllIcons.Actions.Preview">
         </action>
 
+        <action id="Lsl.CreateViewerScript"
+                class="io.github.koollsl.lsl.viewer.LslCreateViewerScriptAction"
+                text="Create Script in Viewer"
+                description="Create and push a script to the selected viewer objects"/>
+
         <!-- Tab Right-Click Menu -->
         <group id="Lsl.ProcessedFileGroup"
                 text="LSL Preprocessor"
@@ -64,12 +69,13 @@
                     anchor="first"/>
 
             <reference ref="Lsl.OpenProcessedFile"/>
+            <reference ref="Lsl.CreateViewerScript"/>
             <separator/>
         </group>
 
         <action id="Lsl.Viewer.OpenManager"
                 class="io.github.koollsl.lsl.viewer.LslViewerManagerAction"
-                text="Second Life..."
+                text="Second Life Viewer Objects..."
                 description="Open the Second Life viewer window"
                 icon="/icons/lslp.svg">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
@@ -77,6 +83,9 @@
     </actions>
 
     <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Second Life Viewer"
+                    anchor="right"
+                    factoryClass="io.github.koollsl.lsl.viewer.LslViewerToolWindowFactory"/>
         <notificationGroup id="LSL Viewer Integration" displayType="BALLOON"/>
         <notificationGroup id="LSL/SLua Definitions" displayType="BALLOON"/>
         <statusBarWidgetFactory id="LslViewerConnectionStatus"
@@ -86,6 +95,7 @@
         <projectService serviceImplementation="io.github.koollsl.lsl.preprocessor.LslPreprocessorEngine"/>
         <projectService serviceImplementation="io.github.koollsl.lsl.viewer.LslViewerConnectionService"/>
         <projectService serviceImplementation="io.github.koollsl.lsl.viewer.LslProjectDeploymentService"/>
+        <projectService serviceImplementation="io.github.koollsl.lsl.viewer.LslViewerAutoPushSettings"/>
 
         <!-- LSL Language Definitions & Syntax -->
         <fileType

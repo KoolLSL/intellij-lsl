@@ -234,6 +234,32 @@ integer EXTERNAL_FLAG_DISABLED;
         assertFalse(disabled.expandedText.contains("EXTERNAL_FLAG_ENABLED"))
     }
 
+    fun testSaveBatchDeduplicatesDirectlySavedDependentRoot() {
+        val savedModule = myFixture.addFileToProject(
+            "Lib1.lslm",
+            """
+integer LIB1_VALUE;
+            """.trimIndent()
+        )
+        val directRoot = myFixture.addFileToProject(
+            "A.lslp",
+            """
+#include Lib1.lslm
+            """.trimIndent()
+        )
+        val otherRoot = myFixture.addFileToProject(
+            "B.lslp",
+            """
+#include Lib1.lslm
+            """.trimIndent()
+        )
+        val roots = preprocessor.getFilesToProcessOnSave(
+            listOf(savedModule.virtualFile, directRoot.virtualFile)
+        )
+
+        assertEquals(linkedSetOf(directRoot.virtualFile, otherRoot.virtualFile), roots)
+    }
+
     fun testSafeFallbacksOnNullOrMalformed() {
         assertEquals(emptyList<com.intellij.openapi.util.TextRange>(), preprocessor.computeDisabledRanges(null))
 

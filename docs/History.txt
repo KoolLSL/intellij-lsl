@@ -1,4 +1,16 @@
+2026
+- Optimized dead code removal. In this example, with #inline, calls to DEBUG(...) will be removed whith #undef DEV_VERSION:
+#inline
+DEBUG( string s)
+{
+    #ifdef DEV_VERSION
+    llOwnerSay( "[" + llGetScriptName() + " = " + (string)llGetFreeMemory() + " b] " + s );
+    #endif
+}
+- Optimized inlining to reuse a final returned local instead of generating a redundant return temporary and copy.
+- Improved hover documentation and Go to Declaration for functions and variables in included modules, respecting active conditional definitions.
+- Propagation of definitions (#define, #undef) to included files.
+
 2026.11.24
 - Fixed: LSL, could not refactor and rename a variable if the new name started by "_".
-2026.11
 - Fixed: LSL, Reformat Code, wrong ident for comments above "else".

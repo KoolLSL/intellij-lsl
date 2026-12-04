@@ -269,6 +269,8 @@ default {
         vector v = VEC_CONST;
         vector v_neg = -VEC_CONST;
         llSetPos(VEC_CONST);
+        llSetPos(v);
+        llSetPos(v_neg);
     }
 }
         """.trimIndent()
@@ -291,6 +293,8 @@ default {
         rotation r = ROT_CONST;
         rotation r_neg = -ROT_CONST;
         llSetRot(ROT_CONST);
+        llSetRot(r);
+        llSetRot(r_neg);
     }
 }
         """.trimIndent()
@@ -312,6 +316,7 @@ default {
     state_entry() {
         list l = LIST_CONST;
         llOwnerSay(llList2CSV(LIST_CONST));
+        llOwnerSay(llList2CSV(l));
     }
 }
         """.trimIndent()

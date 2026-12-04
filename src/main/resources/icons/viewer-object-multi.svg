@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+
+    <!-- Main/root cube -->
+    <path fill="#e08b38" d="M6.5 1 12.5 4.2v6.3L6.5 13.8.5 10.5V4.2L6.5 1Z"/>
+    <path fill="#f4b66e" d="M6.5 1 12.5 4.2 6.5 7.4.5 4.2 6.5 1Z"/>
+    <path fill="#c96e25" d="M6.5 7.4v6.4l6-3.3V4.2L6.5 7.4Z"/>
+    <!-- White center line -->
+    <path fill="#fff" fill-opacity=".8" d="M6.1 7.4h.8v5.6h-.8z"/>
+
+
+    <!-- Child cube -->
+    <path fill="#e08b38" d="M12.5 6.9 16 8.7v3.6l-3.5 1.8-3.5-1.8V8.7l3.5-1.8Z"/>
+    <path fill="#f4b66e" d="M12.5 6.9 16 8.7 12.5 10.5 9 8.7l3.5-1.8Z"/>
+    <path fill="#c96e25" d="M12.5 10.5v3.6l3.5-1.8V8.7l-3.5 1.8Z"/>
+    <!-- Thin white line on child cube -->
+    <path fill="#fff" fill-opacity=".8" d="M12.2 10.5h.45v3h-.45z"/>
+</svg>

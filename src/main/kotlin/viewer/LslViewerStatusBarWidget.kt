@@ -7,6 +7,7 @@ import com.intellij.openapi.wm.CustomStatusBarWidget
 import com.intellij.openapi.wm.StatusBar
 import com.intellij.openapi.wm.StatusBarWidget
 import com.intellij.openapi.wm.StatusBarWidgetFactory
+import com.intellij.util.ui.UIUtil
 import io.github.koollsl.lsl.settings.LslSettings
 import java.awt.Cursor
 import java.awt.event.MouseAdapter
@@ -36,6 +37,7 @@ class LslViewerStatusBarWidget(
     private val viewerIcon = IconLoader.getIcon("/icons/lslp.svg", LslViewerStatusBarWidget::class.java)
     private val label = JLabel("", SwingConstants.CENTER).apply {
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        foreground = UIUtil.getContextHelpForeground()
         border = javax.swing.BorderFactory.createEmptyBorder(0, 6, 0, 6)
         addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(event: MouseEvent) {
@@ -64,13 +66,13 @@ class LslViewerStatusBarWidget(
         if (project.isDisposed) return
         val connection = project.service<LslViewerConnectionService>()
         val text = when {
-            connection.isConnected -> "Viewer: Connected"
-            connection.isConnecting -> "Viewer: Connecting..."
-            else -> "Viewer: Disconnected"
+            connection.isConnected -> " Connected"
+            connection.isConnecting -> " Connecting..."
+            else -> " Disconnected"
         }
         label.text = text
         label.icon = viewerIcon
-        label.toolTipText = "$text — click to manage viewer objects and connection"
+        label.toolTipText = "$text — click to manage Second Life Viewer Objects"
     }
 
     companion object {

@@ -5,6 +5,7 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import LslIcons
 import io.github.koollsl.lsl.preprocessor.LslPreprocessorEngine
 
 class OpenProcessedLslAction : AnAction() {
@@ -32,6 +33,7 @@ class OpenProcessedLslAction : AnAction() {
         }
 
         e.presentation.isEnabledAndVisible = true
+        e.presentation.icon = if (isLslp) LslIcons.FILE_LSL else LslIcons.FILE_LSLP
 
         if (isLslp) {
             val targetFile = findProcessedLslFile(project, file)

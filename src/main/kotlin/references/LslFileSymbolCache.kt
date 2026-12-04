@@ -17,26 +17,34 @@ class LslFileSymbols(
     val includedFiles: List<LslFile>
 )
 
+class LslSymbolsInThisFile(
+    val globalVariables: List<LslGlobalVariable>,
+    val functions: List<LslFunction>
+)
+
 object LslFileSymbolCache {
+    fun getSymbolsInThisFile(file: LslFile): LslSymbolsInThisFile =
+        CachedValuesManager.getCachedValue(file) {
+            val engine = file.project.service<LslPreprocessorEngine>()
+            val globals = PsiTreeUtil.findChildrenOfType(file, LslGlobalVariable::class.java)
+                .filter { !engine.isElementDisabled(it) }
+            val functions = PsiTreeUtil.findChildrenOfType(file, LslFunction::class.java)
+                .filter { !engine.isElementDisabled(it) }
+
+            CachedValueProvider.Result.create(LslSymbolsInThisFile(globals, functions), file)
+        }
+
     fun getSymbols(file: LslFile): LslFileSymbols {
         // Cache symbols per file; invalidates only on PSI modification count changes
         return CachedValuesManager.getCachedValue(file) {
-            val engine = file.project.service<LslPreprocessorEngine>()
-
-            // 1. Traverse all global variables and filter disabled ones
-            val globals = PsiTreeUtil.findChildrenOfType(file, LslGlobalVariable::class.java)
-                .filter { !engine.isElementDisabled(it) }
-
-            // 2. Traverse all functions across deep AST branches (#ifdef) and filter disabled ones
-            val functions = PsiTreeUtil.findChildrenOfType(file, LslFunction::class.java)
-                .filter { !engine.isElementDisabled(it) }
+            val symbolsInThisFile = getSymbolsInThisFile(file)
 
             // Retrieve preprocessor included files
             val rawIncludes = LslIncludesCollector.getInstance(file.project).getIncludedFiles(file)
             val includes = rawIncludes.filterIsInstance<LslFile>()
 
             CachedValueProvider.Result.create(
-                LslFileSymbols(globals, functions, includes),
+                LslFileSymbols(symbolsInThisFile.globalVariables, symbolsInThisFile.functions, includes),
                 PsiModificationTracker.MODIFICATION_COUNT
             )
         }

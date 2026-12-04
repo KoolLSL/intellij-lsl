@@ -120,7 +120,8 @@ default {
         assertTrue("Parameter n should be renamed uniquely", result.contains("_i1_n"))
         assertTrue("Local total should be renamed uniquely to avoid collision", result.contains("_i1_total"))
         assertTrue("Local i should be renamed uniquely", result.contains("_i1_i"))
-        assertTrue("Return variable should be defined", result.contains("_i1_ret"))
+        assertFalse("A local returned as the final result should be reused", result.contains("_i1_ret"))
+        assertTrue("The returned local should be used at the call site", result.contains("integer res = _i1_total;"))
         assertTrue("Caller's total variable must be preserved", result.contains("integer total = 999;"))
     }
 

@@ -75,10 +75,10 @@ class LslSettingsConfigurable : SearchableConfigurable {
 
         val createdPanel = panel {
             row {
-                checkBox("Constants optimization (LSL)")
+                checkBox("Optimize generated LSL code")
                     .bindSelected(settings::optimizeConstants)
                     .comment("""
-                        Inlines constant values and pre-calculates math. Enable to reduce scripts memory.<br>
+                        Inlines constant values, pre-calculates math, and removes unused local variables. Enable to reduce scripts memory.<br>
                         Example: <code>integer HOUR = 3600; llSetTimer(24 * HOUR);</code> becomes: <code>llSetTimer(86400);</code><br>                        
                      """.trimIndent())
             }
